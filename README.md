@@ -44,7 +44,7 @@ These are names only. No secret value is stored in this repository.
 |---|---|
 | `your-modal-secret` | The Modal secret object the notebooks attach (a placeholder name). Its keys supply the variables below. |
 | `OPENROUTER_API_KEY` | Bearer key for OpenRouter requests. |
-| `BENCHMARK_API_KEY` | Sent in the body of requests to the Modal research endpoints and in status polls. |
+| `BENCHMARK_API_KEY` | Sent in the JSON body of submits to the Modal research endpoints, and in an `Authorization: Bearer` header on status polls. It is never put in a URL. |
 | `JINA_API_KEY` | Read by the grader's scrape step in the DRB fact-grading run (`drb-quick-scan-grading`). |
 | `AWS_REGION` | Region for the Bedrock client in recall-bench-v201 (default `us-east-1`). |
 | `BEDROCK_RETENTION_CONFIRM` | Opt-in gate for the Bedrock data-retention change in recall-bench-v201. Must equal `account:region`. |

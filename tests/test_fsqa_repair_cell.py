@@ -6,6 +6,7 @@ each case. A RUN that does not name exactly one existing folder inside ./local-d
 with RuntimeError before any file is written. Standard library only. No network.
 """
 import contextlib, io, json, os, pathlib, tempfile, unittest, warnings
+from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 NB = REPO / "fsqa-pipeline" / "phase1-eval-gen-v3.ipynb"
@@ -120,6 +121,36 @@ class RepairCellRunCheck(unittest.TestCase):
     def test_refuses_symlink_pointing_outside_root(self):
         os.symlink(self.top / "outside", self.root / "escape", target_is_directory=True)
         self.assert_refused("escape")
+
+    def test_refuses_nul_byte(self):
+        self.assert_refused("run1\0x")
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "no symlink support")
+    def test_refuses_a_symlinked_file_inside_the_run(self):
+        q = self.root / "run1" / "questions.jsonl"
+        q.unlink()
+        os.symlink(self.top / "outside" / "questions.jsonl", q)
+        self.assert_refused("run1")
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "no symlink support")
+    def test_swapping_the_folder_after_the_check_cannot_redirect_the_write(self):
+        # Swap run1 for a symlink to the outside folder at the first file open, which is after the check has passed.
+        real_open, state = open, {"swapped": False}
+
+        def swapping_open(file, *a, **k):
+            if not state["swapped"] and str(file).endswith("questions.jsonl"):
+                state["swapped"] = True
+                os.rename(self.root / "run1", self.root / "moved")
+                os.symlink(self.top / "outside", self.root / "run1", target_is_directory=True)
+            return real_open(file, *a, **k)
+
+        outside = snapshot(self.top / "outside")
+        with mock.patch("builtins.open", swapping_open):
+            self.run_cell("run1")
+        self.assertTrue(state["swapped"])
+        self.assertEqual(snapshot(self.top / "outside"), outside, "the write followed the swapped folder")
+        rows = (self.root / "moved" / "questions.jsonl").read_text().splitlines()
+        self.assertEqual(len(rows), 2, "the folder that was checked is the one rewritten")
 
     def test_refuses_target_that_is_not_an_existing_folder_inside_root(self):
         for v in ["missing", "afile", "."]:

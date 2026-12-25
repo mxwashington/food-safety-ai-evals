@@ -1,4 +1,7 @@
 .env
+.env.*
 *.pem
 .ipynb_checkpoints/
 __pycache__/
+local-data/
+spend_ledger/

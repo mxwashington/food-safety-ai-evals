@@ -251,7 +251,7 @@ class RunIdGuard(unittest.TestCase):
     SPEND_ROOT, and fail loudly."""
 
     BAD = ["/etc/run", "/abs/run", "../escape", "a/../../escape", "..\\escape", "..", "run/../..", "", "   ", 7,
-           "\\\\server\\share", "\\rooted", 0, False, 0.0]
+           "\\\\server\\share", "\\rooted", 0, False, 0.0, ".", "./", "./.", ".\\"]
     GOOD = ["resume-20261107", "run_1", "a.b", "...three-dots", "20261107T082247Z"]
     NOTEBOOKS = [COMPLICITY, GPT_EVAL]
 

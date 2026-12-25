@@ -73,6 +73,12 @@ def run_cells(nb_path, cell_ids, env=None, cwd=None, pre_exec=None, post_hooks=N
         # local read, so it is recorded in rec.subprocess and not in rec.paid.
         if prog == "git" and getattr(rec, "git_head", None) is not None and list(argv[-2:]) == ["rev-parse", "HEAD"]:
             return subprocess.CompletedProcess(cmd, 0, stdout=rec.git_head + "\n", stderr="")
+        # With rec.git_head set, the two other read-only checks of the same checkout answer too: "git status" gives
+        # rec.git_status (default: clean) and "git ls-files -v" gives rec.git_files (default: nothing hidden).
+        if prog == "git" and getattr(rec, "git_head", None) is not None and "status" in argv:
+            return subprocess.CompletedProcess(cmd, 0, stdout=getattr(rec, "git_status", ""), stderr="")
+        if prog == "git" and getattr(rec, "git_head", None) is not None and "ls-files" in argv:
+            return subprocess.CompletedProcess(cmd, 0, stdout=getattr(rec, "git_files", ""), stderr="")
         rec.note_paid("subprocess:" + " ".join(map(str, argv))[:200])
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 

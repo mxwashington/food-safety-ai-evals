@@ -37,12 +37,8 @@ GUARDED_NOW = [
     "fsqa-pipeline/phase2-model-eval.ipynb", "fsqa-pipeline/phase2b-screen.ipynb", "fsqa-pipeline/phase2c-confirm.ipynb",
     "fsqa-pipeline/phase3-generation.ipynb", "fsqa-pipeline/phase4-training-pairs.ipynb",
 ]
-# Setup cells that make data directories (not run or ledger directories) before RUN_ID is set, and what they make
-# under the working directory. Left as they are: item 2 covers run and ledger directories only.
 # RUN_ID path builds in the notebooks left out of the public copy. Where one is absent, its builds are not expected.
 EXCLUDED_BUILDS = {"benchmarks/probe-sonnet46-factcheck-leg.ipynb": 1, "drb/drb-6-research-pro-runner.ipynb": 1}
-EARLY_DATA_DIRS = {"benchmarks/recall-bench-v202.ipynb": ["work/local-data/v2", "work/local-data/v2/judged",
-                                                          "work/local-data/v2/results", "work/local-data/v2/runs"]}
 
 PATH_CALLS = {"os.path.join", "pathlib.Path", "Path", "pathlib.PurePath", "PurePath"}
 MAKES = {"makedirs", "mkdir", "open"}   # os.makedirs, Path.mkdir, os.open (the runner lock)
@@ -186,7 +182,7 @@ class RunIdPathJoins(unittest.TestCase):
                             if n.func.attr == "open" and ast.unparse(n.func) != "os.open":
                                 continue
                             early.append(ast.unparse(n))
-                self.assertEqual(len(early), 1 if nb in EARLY_DATA_DIRS else 0, early)
+                self.assertEqual(early, [])
 
 
 class RegexChecksLeftInPlace(unittest.TestCase):
@@ -291,7 +287,7 @@ class RunIdRefusal(unittest.TestCase):
     def test_newly_guarded_setup_cells_refuse_an_escaping_or_falsy_run_id(self):
         self.assertEqual(len(BEHAVIOR), 19)
         for nb in BEHAVIOR:
-            for literal in ['"../escape"', '"a/../../escape"', '""', "0", "False"]:
+            for literal in ['"../escape"', '"a/../../escape"', '"."', '""', "0", "False"]:
                 with self.subTest(nb=nb, literal=literal), tempfile.TemporaryDirectory() as td:
                     skip_if_absent(self, nb)
                     rec, exc, made, ledger = _refused_setup_run(nb, literal, td)
@@ -300,7 +296,7 @@ class RunIdRefusal(unittest.TestCase):
                     self.assertFalse(os.path.exists(ledger), "no ledger root may be made")
                     self.assertFalse(any("escape" in p for p in made), made)
                     self.assertFalse(any(p.endswith("runner.lock") for p in made), made)
-                    self.assertEqual(made, EARLY_DATA_DIRS.get(nb, []), "nothing else may be made")
+                    self.assertEqual(made, [], "nothing may be made")
                     self.assertEqual(rec.paid, [])
 
 
@@ -322,6 +318,11 @@ DRB_URL = "https://github.com/Ayanami0730/deep_research_bench.git"
 GRADING = ["drb/drb-deep-investigation-grading.ipynb", "drb/drb-deep-investigation-part-2.ipynb",
            "drb/drb-quick-scan-grading.ipynb"]
 
+
+# The read-only checks of an existing checkout, in order: HEAD, changed tracked files, hidden tracked files.
+DRB_READ = ["git", "-C", "deep_research_bench", "--no-optional-locks", "-c", "core.fsmonitor=false"]
+HEAD_CMD = DRB_READ + ["rev-parse", "HEAD"]
+TREE_CMDS = [DRB_READ + ["status", "--porcelain", "--untracked-files=no"], DRB_READ + ["ls-files", "-v"]]
 
 DRB_SITES = [("drb/drb-6-research-pro-runner.ipynb", 2), ("drb/drb-deep-investigation-part-2.ipynb", 2),
              ("drb/drb-deep-investigation-part-2.ipynb", 4), ("drb/drb-quick-scan.ipynb", 2),
@@ -386,8 +387,9 @@ class GraderClonePins(unittest.TestCase):
                             argv2 = [pins[ast.unparse(e)] if isinstance(e, ast.Name) else ast.literal_eval(e)
                                      for e in nxt.value.args[0].elts]
                             self.assertEqual(argv2, want)
-                            self.assertEqual([(k.arg, ast.literal_eval(k.value)) for k in nxt.value.keywords],
-                                             [("check", True)])
+                            self.assertEqual([(k.arg, k.value.id if isinstance(k.value, ast.Name) else ast.literal_eval(k.value))
+                                              for k in nxt.value.keywords],
+                                             [("check", True), ("env", "_git_env")])
         gone = 1 if absent("drb/drb-6-research-pro-runner.ipynb") else 0   # the runner clones once
         self.assertEqual(clones, 5 - gone, "four notebooks clone deep_research_bench, part 2 twice")
 
@@ -409,7 +411,7 @@ class GraderClonePins(unittest.TestCase):
                 self.assertIn("query.jsonl", str(exc))
                 self.assertEqual(rec.subprocess, [["git", "clone", DRB_URL],
                                                   ["git", "-C", "deep_research_bench", "checkout", "-q", "--detach", rev],
-                                                  ["git", "-C", "deep_research_bench", "rev-parse", "HEAD"]])
+                                                  HEAD_CMD] + TREE_CMDS)
 
     def _run_block(self, nb, raw_cell, td, existing, head):
         """Run one site's clone block in the harness. existing: make deep_research_bench (with a query file) first.
@@ -420,7 +422,7 @@ class GraderClonePins(unittest.TestCase):
             q = pathlib.Path(work, "deep_research_bench", "data", "prompt_data", "query.jsonl")
             q.parent.mkdir(parents=True)
             q.write_text('{"id": "q1", "prompt": "p"}\n')
-        src = ('import subprocess\nfrom pathlib import Path\n'
+        src = ('import os, subprocess\nfrom pathlib import Path\n'
                'QUERY_FILE = "deep_research_bench/data/prompt_data/query.jsonl"\n' + _clone_block(nb, raw_cell))
         tmp_nb = os.path.join(td, "block.ipynb")
         with open(tmp_nb, "w", encoding="utf-8") as f:
@@ -429,7 +431,6 @@ class GraderClonePins(unittest.TestCase):
 
     def test_each_clone_site_refuses_an_existing_checkout_at_another_commit_and_leaves_it_alone(self):
         rev = self._revision()
-        head_cmd = ["git", "-C", "deep_research_bench", "rev-parse", "HEAD"]
         for nb, raw_cell in DRB_SITES:
             with self.subTest(nb=nb, cell=raw_cell, case="existing, wrong HEAD"), tempfile.TemporaryDirectory() as td:
                 skip_if_absent(self, nb)
@@ -437,13 +438,13 @@ class GraderClonePins(unittest.TestCase):
                 self.assertIsInstance(exc, RuntimeError, repr(exc))
                 self.assertIn(rev, str(exc))
                 self.assertIn(f"git -C deep_research_bench checkout --detach {rev}", str(exc), "the manual fix is printed")
-                self.assertEqual(rec.subprocess, [head_cmd], "read-only: no clone, checkout or reset")
+                self.assertEqual(rec.subprocess, [HEAD_CMD], "read-only: no clone, checkout or reset")
                 self.assertEqual(rec.paid, [])
             with self.subTest(nb=nb, cell=raw_cell, case="existing, pinned HEAD"), tempfile.TemporaryDirectory() as td:
                 skip_if_absent(self, nb)
                 ns, rec, exc = self._run_block(nb, raw_cell, td, existing=True, head=rev)
                 self.assertIsNone(exc, repr(exc))
-                self.assertEqual(rec.subprocess, [head_cmd])
+                self.assertEqual(rec.subprocess, [HEAD_CMD] + TREE_CMDS)
                 self.assertEqual(rec.paid, [])
             with self.subTest(nb=nb, cell=raw_cell, case="missing"), tempfile.TemporaryDirectory() as td:
                 skip_if_absent(self, nb)
@@ -451,7 +452,8 @@ class GraderClonePins(unittest.TestCase):
                 self.assertIsNone(exc, repr(exc))
                 self.assertEqual(rec.subprocess, [["git", "clone", DRB_URL],
                                                   ["git", "-C", "deep_research_bench", "checkout", "-q", "--detach", rev],
-                                                  head_cmd])
+                                                  HEAD_CMD] + TREE_CMDS)
+
 
 if __name__ == "__main__":
     unittest.main()

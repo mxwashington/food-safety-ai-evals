@@ -144,7 +144,18 @@ class TestAllowed(R6Base):
         lines = [json.loads(l) for l in open(ns["LEDGER_PATH"]) if l.strip()]
         self.assertEqual(sum(1 for l in lines if l["state"] == "reserved"), 4)
         self.assertEqual(sum(1 for l in lines if l["state"] == "settled"), 4)
-        self.assertIn("All Nemotron calls stayed on allowed providers.", out)
+        self.assertRegex(out, r"All [1-9]\d* successful Nemotron answers came from allowed providers\.")
+
+    def test_audit_message_does_not_speak_for_failed_calls(self):
+        # One failed Nemotron row is on disk from an earlier run. The audit counts it and claims only the successes.
+        plant = ('RAW.parent.mkdir(parents=True, exist_ok=True)\n'
+                 'RAW.write_text(json.dumps({"ok": False, "error": "x", "model": "nemotron-3-ultra", '
+                 '"topic": "T1-benchmark"}) + "\\n", encoding="utf-8")')
+        ns, rec, exc, net, out = execute(BASE + [plant] + RUN)
+        self.assertIsNone(exc, out)
+        self.assertIn("All 1 successful Nemotron answers came from allowed providers.", out)
+        self.assertIn("Not covered by this audit: 1 saved Nemotron failure(s)", out)
+        self.assertNotIn("All Nemotron calls", out)
 
     def test_case_and_whitespace_are_normalized(self):
         for prov in (" DeepInfra ", "BASETEN", "\tbaseten\n", "deepinfra", "  DEEPINFRA"):
