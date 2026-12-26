@@ -5,3 +5,7 @@
 __pycache__/
 local-data/
 spend_ledger/
+
+# Local Claude Code files (per machine, never commit)
+.claude/settings.local.json
+CLAUDE.local.md
